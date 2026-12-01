@@ -12,6 +12,8 @@
 #include "vk_depth_prepass.hpp"
 #include "vk_gbuffer.hpp"
 #include "vk_lighting.hpp"
+#include "vk_sky.hpp"
+#include "platform.hpp"
 #include "vk_debug.hpp"
 #include "vk_draw2d.hpp"
 #include "vk_globals.hpp"
@@ -516,6 +518,7 @@ namespace renderer {
 			g.viewport_size = { w, h, w > 0 ? 1.0f / w : 0.0f, h > 0 ? 1.0f / h : 0.0f };
 
 			g.misc = { 0.0f, 0.0f, 0.0f, 0.0f };
+			g.sky_params = { (f32)platform::time_seconds(), g_sky.time, to_radians(g_sky.azimuth), 0.0f };
 
 			vk::compute_cascades(view, projection, sun.dir, g.cascade_view_proj, g.cascade_splits);
 			for (u32 i = 0; i < vk::CASCADE_COUNT; i++) frame_cascade_vp[i] = g.cascade_view_proj[i];
@@ -690,6 +693,7 @@ namespace renderer {
 		vk::execute_depth_prepass(cmd, batches, batch_count);
 		vk::execute_gbuffer_pass(cmd, batches, batch_count);
 		vk::execute_lighting_pass(cmd);
+		vk::execute_sky_pass(cmd);
 		vk::execute_debug_pass(cmd, image_index, g_debug_mode, g_exposure);
 		vk::execute_overlay_pass(cmd, image_index);
 

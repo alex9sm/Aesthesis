@@ -22,6 +22,7 @@ namespace vk {
 		mat4 cascade_view_proj[SHARED_CASCADE_COUNT];
 		vec4 cascade_splits; // x/y/z = view-space far distance of cascades 0/1/2
 		mat4 spot_shadow_vp[SHARED_SPOT_SHADOW_SLOTS];
+		vec4 sky_params;     // x = seconds, y = time of day (h), z = sun arc azimuth (rad)
 	};
 
 	bool init_globals();

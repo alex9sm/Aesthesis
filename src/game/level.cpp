@@ -16,7 +16,7 @@ namespace level {
 	static constexpr u32 MAX_LEVEL_PROPS  = 512;
 	static constexpr u32 MAX_ANIMATED_PROPS = 8;
 	static constexpr vec3 NO_SUN_DIR = { 0.38f, 1.0f, 0.41f };
-	static constexpr f32  DAY_SECONDS = 60.0f;  // TEST: real seconds per 24h on procedural skies, 0 = frozen
+	static constexpr f32  DAY_SECONDS = 28800.0f;  // TEST: real seconds per 24h on procedural skies, 0 = frozen
 
 	// one placement of a shared model
 	struct Prop {

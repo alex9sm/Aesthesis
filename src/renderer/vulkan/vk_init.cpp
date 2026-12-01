@@ -18,6 +18,7 @@
 #include "vk_depth_prepass.hpp"
 #include "vk_gbuffer.hpp"
 #include "vk_lighting.hpp"
+#include "vk_sky.hpp"
 #include "vk_debug.hpp"
 #include "vk_draw2d.hpp"
 #include "platform.hpp"
@@ -239,6 +240,7 @@ namespace vk {
 		if (!init_depth_prepass()) return false;
 		if (!init_gbuffer()) return false;
 		if (!init_lighting()) return false;
+		if (!init_sky()) return false;
 		if (!init_debug()) return false;
 		if (!init_draw2d()) return false;
 		refresh_target_consumers();
@@ -252,6 +254,7 @@ namespace vk {
 			vkDeviceWaitIdle(ctx.device);
 			shutdown_draw2d();
 			shutdown_debug();
+			shutdown_sky();
 			shutdown_lighting();
 			shutdown_gbuffer();
 			shutdown_depth_prepass();

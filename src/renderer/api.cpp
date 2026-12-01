@@ -49,12 +49,18 @@ namespace renderer {
 
 	static u32 g_debug_mode = DEBUG_FINAL;
 	static f32 g_exposure   = 1.0f;
+	static SkyMode       g_sky_mode = SkyMode::Environment;
+	static ProceduralSky g_sky      = {};
 
 	// persistent sun state. defaults provide a sane fallback if the scene
 	// never calls set_sun (white light, straight down, low intensity).
-	static vec3 g_sun_dir       = { 0.0f, 1.0f, 0.0f };
-	static vec3 g_sun_color     = { 1.0f, 1.0f, 1.0f };
-	static f32  g_sun_intensity = 1.0f;
+	struct Sun { vec3 dir; vec3 color; f32 intensity; };
+	static Sun g_sun     = { { 0.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, 1.0f };
+	static Sun g_sky_sun = { { 0.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, 0.0f };  // derived from g_sky
+
+	static const Sun& active_sun() {
+		return g_sky_mode == SkyMode::Procedural ? g_sky_sun : g_sun;
+	}
 
 	// --- model slot table ---
 
@@ -194,6 +200,34 @@ namespace renderer {
 
 	void clear_environment_cubemap() {
 		vk::set_environment_cubemap(vk::INVALID_CUBEMAP);
+	}
+
+	void set_sky_mode(SkyMode mode) {
+		g_sky_mode = mode;
+	}
+
+	void set_procedural_sky(const ProceduralSky& sky) {
+		g_sky = sky;
+		g_sky.turbidity = sky.turbidity < 2.0f ? 2.0f : (sky.turbidity > 10.0f ? 10.0f : sky.turbidity);
+		g_sky.intensity = sky.intensity > 0.0f ? sky.intensity : 0.0f;
+
+		// arc from +X (rise) through the noon peak (leaning -Z) to -X (set), then turned by azimuth
+		f32 a  = (sky.time - 6.0f) / 12.0f * PI;
+		f32 el = to_radians(sky.max_elevation);
+		vec3 d = { math::cos(a), math::sin(a) * math::sin(el), -math::sin(a) * math::cos(el) };
+		f32 ca = math::cos(to_radians(sky.azimuth)), sa = math::sin(to_radians(sky.azimuth));
+		g_sky_sun.dir = { d.x * ca + d.z * sa, d.y, d.z * ca - d.x * sa };
+
+		// Beer-Lambert over the Rozenberg air mass, relative to the zenith so noon sun is white.
+		// Rayleigh + Angstrom aerosol (Preetham's beta(T)) optical depths at 680/550/440 nm
+		f32 y    = d.y > 0.0f ? d.y : 0.0f;
+		f32 m    = 1.0f / (y + 0.025f * math::exp2(-11.0f * y * 1.442695f));
+		f32 beta = 0.04608f * g_sky.turbidity - 0.04586f;
+		auto transmit = [&](f32 rayleigh, f32 aerosol) {
+			return math::exp2(-(m - 1.0f) * (rayleigh + beta * aerosol) * 1.442695f);
+		};
+		g_sky_sun.color     = { transmit(0.041f, 1.651f), transmit(0.098f, 2.175f), transmit(0.243f, 2.908f) };
+		g_sky_sun.intensity = d.y > 0.0f ? sky.strength : 0.0f;
 	}
 
 	// --- materials ---
@@ -383,9 +417,9 @@ namespace renderer {
 
 	void set_sun(vec3 direction, vec3 color, f32 intensity) {
 		f32 len_sq = direction.x * direction.x + direction.y * direction.y + direction.z * direction.z;
-		g_sun_dir = (len_sq > 0.0f) ? normalize(direction) : vec3{ 0.0f, 1.0f, 0.0f };
-		g_sun_color = color;
-		g_sun_intensity = intensity;
+		g_sun.dir = (len_sq > 0.0f) ? normalize(direction) : vec3{ 0.0f, 1.0f, 0.0f };
+		g_sun.color = color;
+		g_sun.intensity = intensity;
 	}
 
 	// shadow_vp != nullptr requests an atlas slot; shadow_texel = world texel size per unit distance
@@ -473,8 +507,9 @@ namespace renderer {
 
 			// camera world position is the translation column of inv_view; pack z_near in .w
 			g.cam_pos   = { g.inv_view.col[3][0], g.inv_view.col[3][1], g.inv_view.col[3][2], z_near };
-			g.sun_dir   = { g_sun_dir.x, g_sun_dir.y, g_sun_dir.z, z_far };
-			g.sun_color = { g_sun_color.x, g_sun_color.y, g_sun_color.z, g_sun_intensity };
+			const Sun& sun = active_sun();
+			g.sun_dir   = { sun.dir.x, sun.dir.y, sun.dir.z, z_far };
+			g.sun_color = { sun.color.x, sun.color.y, sun.color.z, sun.intensity };
 
 			f32 w = (f32)sc.extent.width;
 			f32 h = (f32)sc.extent.height;
@@ -482,7 +517,7 @@ namespace renderer {
 
 			g.misc = { 0.0f, 0.0f, 0.0f, 0.0f };
 
-			vk::compute_cascades(view, projection, g_sun_dir, g.cascade_view_proj, g.cascade_splits);
+			vk::compute_cascades(view, projection, sun.dir, g.cascade_view_proj, g.cascade_splits);
 			for (u32 i = 0; i < vk::CASCADE_COUNT; i++) frame_cascade_vp[i] = g.cascade_view_proj[i];
 
 			vk::update_globals(g);
@@ -612,7 +647,7 @@ namespace renderer {
 		vk::ShadowView views[MAX_SHADOW_VIEWS] = {};
 
 		// a zero-intensity sun contributes nothing, so its cascades aren't culled or rendered
-		bool sun_on = g_sun_intensity > 0.0f;
+		bool sun_on = active_sun().intensity > 0.0f;
 		for (u32 v = sun_on ? 0 : vk::CASCADE_COUNT; v < vk::CASCADE_COUNT + spot_shadow_count; v++) {
 			views[v].view_proj = v < vk::CASCADE_COUNT ? frame_cascade_vp[v] : frame_spot_vp[v - vk::CASCADE_COUNT];
 			Frustum vf = frustum_from_vp(views[v].view_proj);
@@ -644,7 +679,9 @@ namespace renderer {
 		static vk::DrawBatch batches[vk::MAX_DRAWS_PER_FRAME];
 		u32 batch_count = build_batches(draw_queue, draw_count, sorted, batches);
 
-		vk::patch_globals_misc({ (f32)vk::light_count(), vk::environment_intensity(), 0.0f, 0.0f });
+		// procedural sky.glsl is per unit sun strength
+		f32 sky_intensity = g_sky_mode == SkyMode::Procedural ? g_sky.intensity * g_sky.strength : vk::environment_intensity();
+		vk::patch_globals_misc({ (f32)vk::light_count(), sky_intensity, (f32)g_sky_mode, g_sky.turbidity });
 		vk::patch_globals_spot_shadows(frame_spot_vp, spot_shadow_count);
 
 		vk::execute_skinning(cmd);

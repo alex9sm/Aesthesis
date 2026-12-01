@@ -16,6 +16,7 @@ namespace level {
 	static constexpr u32 MAX_LEVEL_PROPS  = 512;
 	static constexpr u32 MAX_ANIMATED_PROPS = 8;
 	static constexpr vec3 NO_SUN_DIR = { 0.38f, 1.0f, 0.41f };
+	static constexpr f32  DAY_SECONDS = 60.0f;  // TEST: real seconds per 24h on procedural skies, 0 = frozen
 
 	// one placement of a shared model
 	struct Prop {
@@ -35,6 +36,8 @@ namespace level {
 
 	static renderer::ModelHandle   model = renderer::INVALID_MODEL;
 	static renderer::CubemapHandle env   = renderer::INVALID_CUBEMAP;
+	static renderer::ProceduralSky sky;
+	static bool                    sky_procedural = false;
 
 	// the level's own bodies first, then each prop's range
 	static physics::ObjectBody      bodies[MAX_LEVEL_BODIES];
@@ -138,6 +141,19 @@ namespace level {
 			env = renderer::load_cubemap(env_name, scene_value(gm.scene_extras, "environment_intensity", 1.0f));
 			if (env != renderer::INVALID_CUBEMAP) renderer::set_environment_cubemap(env);
 		}
+		char sky_name[16];
+		if (gm.scene_extras && renderer::gltf_extras_value(gm.scene_extras, "sky", sky_name, sizeof(sky_name)) && str::equal(sky_name, "procedural")) {
+			sky = {};
+			sky_procedural = true;
+			sky.time         = scene_value(gm.scene_extras, "sky_time", sky.time);
+			sky.azimuth       = scene_value(gm.scene_extras, "sun_azimuth", sky.azimuth);
+			sky.max_elevation = scene_value(gm.scene_extras, "sun_max_elevation", sky.max_elevation);
+			sky.strength      = scene_value(gm.scene_extras, "sun_strength", sky.strength);
+			sky.turbidity     = scene_value(gm.scene_extras, "sky_turbidity", sky.turbidity);
+			sky.intensity     = scene_value(gm.scene_extras, "sky_intensity", sky.intensity);
+			renderer::set_procedural_sky(sky);
+			renderer::set_sky_mode(renderer::SkyMode::Procedural);
+		}
 		renderer::set_exposure(scene_value(gm.scene_extras, "exposure", 1.0f));
 
 		for (u32 i = 0; i < gm.entity_count; i++) {
@@ -186,6 +202,8 @@ namespace level {
 		model = renderer::INVALID_MODEL;
 
 		renderer::set_sun(NO_SUN_DIR, { 1.0f, 1.0f, 1.0f }, 0.0f);
+		renderer::set_sky_mode(renderer::SkyMode::Environment);
+		sky_procedural = false;
 		renderer::set_exposure(1.0f);
 	}
 
@@ -214,6 +232,12 @@ namespace level {
 
 	void update(f32 dt) {
 		for (u32 i = 0; i < animated_count; i++) anim::update(&animated[i].player, dt);
+
+		if (sky_procedural && DAY_SECONDS > 0.0f) {
+			sky.time += dt * 24.0f / DAY_SECONDS;
+			if (sky.time >= 24.0f) sky.time -= 24.0f;
+			renderer::set_procedural_sky(sky);
+		}
 	}
 
 	void submit(vec3 camera_pos) {

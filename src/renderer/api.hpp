@@ -95,6 +95,25 @@ namespace renderer {
 	void set_environment_cubemap(CubemapHandle handle);
 	void clear_environment_cubemap();
 
+	// Environment (default): the environment cubemap is the visible sky, set_sun drives the sun.
+	// Procedural: Preetham sky (sky.glsl) and a sun derived from ProceduralSky; set_sun is ignored.
+	// IBL always follows the environment cubemap.
+	enum class SkyMode : u32 { Environment = 0, Procedural = 1 };
+	void set_sky_mode(SkyMode mode);
+
+	// the sun rises at time 6, peaks at max_elevation (degrees) at 12, sets at 18, and is below
+	// the horizon otherwise. azimuth 0 rises at +X and leans toward -Z at noon; positive turns
+	// the arc counter-clockwise seen from above (degrees)
+	struct ProceduralSky {
+		f32 time          = 12.0f;
+		f32 azimuth       = 0.0f;
+		f32 max_elevation = 60.0f;
+		f32 strength      = 3.0f;  // noon sunlight, same scale as a Sun light's strength
+		f32 turbidity     = 3.0f;  // haze, 2 (clear) .. 10
+		f32 intensity     = 1.0f;  // sky brightness multiplier
+	};
+	void set_procedural_sky(const ProceduralSky& sky);
+
 	void set_sun(vec3 direction, vec3 color, f32 intensity);
 
 	// per-frame lights. range = falloff cutoff; source_radius = physical size of the

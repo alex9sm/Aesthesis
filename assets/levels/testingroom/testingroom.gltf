@@ -77,7 +77,8 @@
 	"scenes":[
 		{
 			"extras":{
-				"environment":"night"
+				"environment":"night",
+				"sky":"procedural"
 			},
 			"name":"Scene",
 			"nodes":[
